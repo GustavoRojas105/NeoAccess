@@ -215,3 +215,16 @@ body {
 /* ── Visibilidad por rol (jefe de carrera usa el mismo Dashboard reducido) ── */
 body.rol-jefe .jefe-hide { display: none !important; }
 body:not(.rol-jefe) .jefe-only { display: none !important; }
+
+/* Etiquetas tipo "píldora" (Activo, Con contraseña…): nunca se parten a la mitad en celular */
+span.rounded-full { white-space: nowrap; }
+
+/* El área principal ocupa exactamente la pantalla y se desplaza por dentro:
+   así los encabezados (sticky) se quedan arriba también en celular. */
+#main-layout { flex: none; height: 100vh; height: 100dvh; }
+
+/* Recuadro "hoy" del portal: si no hay nada que mostrar, no se ve un cuadro vacío */
+[id$="-today"]:empty { display: none; }
+
+/* Login en celular: la tarjeta no pega con las orillas de la pantalla */
+body[data-tema="login"] > .max-w-md { width: calc(100% - 1.5rem); }

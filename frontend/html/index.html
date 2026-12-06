@@ -10,7 +10,9 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
-  <link rel="stylesheet" href="/styles/style.css?v=20261125_1">
+  <link rel="stylesheet" href="/styles/style.css?v=20261206_4">
+  <link rel="stylesheet" href="/styles/tema.css?v=20261206_1">
+  <script src="/scripts/tema.js?v=20261206_1"></script>
   <script>
     // Si no hay sesión activa, limpiar DOM, pintar negro y redirigir al login puro
     if (!localStorage.getItem("neoaccess_token") || !localStorage.getItem("neoaccess_user")) {
@@ -446,9 +448,9 @@
             </div>
           </div>
 
-          <div class="flex items-center gap-4 bg-white p-3 rounded-lg border border-slate-200">
+          <div class="flex flex-wrap items-center gap-2 sm:gap-4 bg-white p-3 rounded-lg border border-slate-200">
             <span class="text-xs font-semibold text-slate-500">Filtrar por Laboratorio:</span>
-            <select id="filter-schedule-lab" class="text-xs bg-slate-50 border border-slate-300 rounded-md p-1.5">
+            <select id="filter-schedule-lab" class="text-xs bg-slate-50 border border-slate-300 rounded-md p-1.5 min-w-0 max-w-full flex-1 sm:flex-none">
               <option value="todos">Todos los laboratorios</option>
             </select>
           </div>
@@ -863,9 +865,9 @@
             <p id="docente-portal-name" class="text-sm font-bold text-slate-900">Dr. Martín Gómez Pérez</p>
             <p id="docente-portal-clave" class="text-xs text-slate-500 font-mono">DOC-ITSOEH-7489</p>
           </div>
-          <button class="btn-logout-action px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg transition flex items-center gap-1.5 border border-slate-300">
+          <button title="Cerrar Sesión" class="btn-logout-action px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg transition flex items-center gap-1.5 border border-slate-300 whitespace-nowrap shrink-0">
             <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
-            <span>Cerrar Sesión</span>
+            <span class="hidden sm:inline">Cerrar Sesión</span>
           </button>
         </div>
       </header>
@@ -983,9 +985,9 @@
             <p id="alumno-portal-name" class="text-sm font-bold text-slate-900">Carlos Alberto Mendoza</p>
             <p id="alumno-portal-matricula" class="text-xs text-slate-500 font-mono">22030015</p>
           </div>
-          <button class="btn-logout-action px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg transition flex items-center gap-1.5 border border-slate-300">
+          <button title="Cerrar Sesión" class="btn-logout-action px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg transition flex items-center gap-1.5 border border-slate-300 whitespace-nowrap shrink-0">
             <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
-            <span>Cerrar Sesión</span>
+            <span class="hidden sm:inline">Cerrar Sesión</span>
           </button>
         </div>
       </header>
@@ -1084,9 +1086,9 @@
             <p id="limpieza-portal-name" class="text-sm font-bold text-slate-900">Don Pedro Jiménez</p>
             <p id="limpieza-portal-clave" class="text-xs text-slate-500 font-mono">LIM-ITSOEH-104</p>
           </div>
-          <button class="btn-logout-action px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg transition flex items-center gap-1.5 border border-slate-300">
+          <button title="Cerrar Sesión" class="btn-logout-action px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg transition flex items-center gap-1.5 border border-slate-300 whitespace-nowrap shrink-0">
             <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
-            <span>Cerrar Sesión</span>
+            <span class="hidden sm:inline">Cerrar Sesión</span>
           </button>
         </div>
       </header>
@@ -1551,6 +1553,11 @@ bash neoaccess/setup_rpi.sh</pre>
           <p class="text-[10px] text-slate-400 mt-1">Docente: el número de empleado que asigna RH. Personal: una clave como LIM-01.</p>
         </div>
         <div>
+          <label class="block font-semibold text-slate-700 mb-1">Correo institucional</label>
+          <input type="email" id="staff-new-correo" maxlength="120" autocomplete="off" placeholder="nombre@itsoeh.edu.mx" pattern="[A-Za-z0-9._%+\-]+@itsoeh\.edu\.mx" title="Debe terminar en @itsoeh.edu.mx" class="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg lowercase">
+          <p class="text-[10px] text-slate-400 mt-1">Opcional. Sirve para recuperar su contraseña. Si lo deja vacío, la persona lo puede agregar al entrar.</p>
+        </div>
+        <div>
           <label class="block font-semibold text-slate-700 mb-1">Carrera / Área</label>
           <select id="staff-new-career" class="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg"></select>
         </div>
@@ -1719,6 +1726,11 @@ bash neoaccess/setup_rpi.sh</pre>
             <input type="text" id="cuenta-clave" data-valida="matricula" required minlength="2" maxlength="40" pattern="[A-Za-z0-9\-]+" autocomplete="off" class="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg uppercase">
             <p class="text-[10px] text-slate-400 mt-0.5">Con esto inicia sesión. Alumno: matrícula de 8 o 9 números. Docente: número de empleado de RH.</p>
           </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Correo institucional</label>
+            <input type="email" id="cuenta-correo" maxlength="120" autocomplete="off" placeholder="nombre@itsoeh.edu.mx" pattern="[A-Za-z0-9._%+\-]+@itsoeh\.edu\.mx" title="Debe terminar en @itsoeh.edu.mx" class="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg lowercase">
+            <p class="text-[10px] text-slate-400 mt-1">Opcional. Sirve para recuperar su contraseña. Si lo deja vacío, la persona lo puede agregar al entrar.</p>
+          </div>
           <div id="cuenta-estado-box" class="hidden">
             <label class="block font-semibold text-slate-700 mb-1">Estado</label>
             <select id="cuenta-estado" class="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg">
@@ -1880,14 +1892,15 @@ bash neoaccess/setup_rpi.sh</pre>
   <script src="/scripts/metrics.js?v=20261125_1"></script>
   <script src="/scripts/devices.js?v=20261125_3"></script>
   <script src="/scripts/schedules.js?v=20261127_1"></script>
-  <script src="/scripts/users.js?v=20261126_1"></script>
+  <script src="/scripts/users.js?v=20261206_1"></script>
   <script src="/scripts/reports.js?v=20261124_11"></script>
   <script src="/scripts/importar_horarios.js?v=20261125_1"></script>
   <script src="/scripts/admins.js?v=20261126_1"></script>
   <script src="/scripts/horario_portal.js?v=20261124_11"></script>
   <script src="/scripts/periodos.js?v=20261126_1"></script>
-  <script src="/scripts/cuentas.js?v=20261126_3"></script>
+  <script src="/scripts/cuentas.js?v=20261206_1"></script>
   <script src="/scripts/carga.js?v=20261126_1"></script>
   <script src="/scripts/grupo_alumnos.js?v=20261127_1"></script>
+  <script src="/scripts/perfil_correo.js?v=20261206_1"></script>
 </body>
 </html>

@@ -702,6 +702,7 @@ document.addEventListener("DOMContentLoaded", () => {
       grupo_id: null,
       tipo,
       estado: "activo",
+      correo: document.getElementById("staff-new-correo").value.trim().toLowerCase() || null,
     };
     try {
       await apiFetch("/api/users", { method: "POST", body: payload });

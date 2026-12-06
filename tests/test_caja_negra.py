@@ -1110,3 +1110,52 @@ class TestFiltros(Base):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestCorreoDeLaCuenta(Base):
+    """El administrador puede poner el correo al dar de alta, y la persona lo agrega o cambia desde su portal."""
+
+    def test_admin_pone_y_quita_correo(self):
+        base = {"tipo": "docente", "carrera": ISC, "grupo_id": None, "estado": "activo"}
+        r = C.post("/api/users", headers=self.A, json={**base, "id": "COR-1", "matricula_clave": "88101",
+                                                       "nombre_completo": nombre_unico("Docente"), "correo": "Doc.Uno@ITSOEH.edu.mx"})
+        self.assertEqual(r.status_code, 200, r.text)
+        u = [x for x in C.get("/api/users?tipo=docente", headers=self.A).json() if x["id"] == "COR-1"][0]
+        self.assertEqual(u["correo"], "doc.uno@itsoeh.edu.mx")
+        # correo no institucional o repetido
+        r = C.post("/api/users", headers=self.A, json={**base, "id": "COR-2", "matricula_clave": "88102",
+                                                       "nombre_completo": nombre_unico("Docente"), "correo": "alguien@gmail.com"})
+        self.assertEqual(r.status_code, 400)
+        r = C.post("/api/users", headers=self.A, json={**base, "id": "COR-3", "matricula_clave": "88103",
+                                                       "nombre_completo": nombre_unico("Docente"), "correo": "doc.uno@itsoeh.edu.mx"})
+        self.assertEqual(r.status_code, 400)
+        # editar sin mandar correo lo conserva; "" lo quita
+        datos = {**base, "id": "COR-1", "matricula_clave": "88101", "nombre_completo": u["nombre_completo"]}
+        self.assertEqual(C.put("/api/users/COR-1", headers=self.A, json=datos).status_code, 200)
+        u = [x for x in C.get("/api/users?tipo=docente", headers=self.A).json() if x["id"] == "COR-1"][0]
+        self.assertEqual(u["correo"], "doc.uno@itsoeh.edu.mx")
+        self.assertEqual(C.put("/api/users/COR-1", headers=self.A, json={**datos, "correo": ""}).status_code, 200)
+        u = [x for x in C.get("/api/users?tipo=docente", headers=self.A).json() if x["id"] == "COR-1"][0]
+        self.assertIsNone(u["correo"])
+
+    def test_el_usuario_agrega_su_correo_con_codigo(self):
+        import backend.app as appmod
+        original = appmod._nuevo_codigo
+        appmod._nuevo_codigo = lambda: "123456"
+        try:
+            self.assertEqual(C.get("/api/perfil/correo", headers=self.A).status_code, 403)   # solo usuarios
+            r = C.post("/api/perfil/correo", headers=self.DO, json={"correo": "otro@gmail.com"})
+            self.assertEqual(r.status_code, 400)
+            r = C.post("/api/perfil/correo", headers=self.DO, json={"correo": "docente.cien@itsoeh.edu.mx"})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(C.get("/api/perfil/correo", headers=self.DO).json()["pendiente"], "docente.cien@itsoeh.edu.mx")
+            r = C.post("/api/perfil/correo/verificar", headers=self.DO, json={"codigo": "000000"})
+            self.assertEqual(r.status_code, 400)
+            r = C.post("/api/perfil/correo/verificar", headers=self.DO, json={"codigo": "123456"})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(C.get("/api/perfil/correo", headers=self.DO).json()["correo"], "docente.cien@itsoeh.edu.mx")
+            # otro usuario no puede quedarse con ese mismo correo
+            r = C.post("/api/perfil/correo", headers=self.AL, json={"correo": "docente.cien@itsoeh.edu.mx"})
+            self.assertEqual(r.status_code, 409)
+        finally:
+            appmod._nuevo_codigo = original

@@ -124,6 +124,15 @@ class UserCreate(BaseModel):
     estado: Optional[str] = "activo"
     # Contraseña de portal (opcional). Vacía = no se asigna / no se cambia.
     password: Optional[str] = Field(None, max_length=128)
+    # Correo institucional (opcional). None = no se toca; "" = se quita.
+    correo: Optional[str] = Field(None, max_length=120)
+
+class CorreoPerfilRequest(BaseModel):
+    """El propio alumno/docente agrega o cambia su correo (se confirma con un código)."""
+    correo: str = Field(..., max_length=120)
+
+class CodigoPerfilRequest(BaseModel):
+    codigo: str = Field(..., max_length=12)
 
 class FacialMetadataCreate(BaseModel):
     usuario_id: str

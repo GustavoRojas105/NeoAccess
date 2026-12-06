@@ -36,7 +36,8 @@ from backend.auth import (
 from backend.models import (
     LoginRequest, GoogleLoginRequest, NuevaPasswordRequest, GrupoAlumnosUpdate, CargaAcademicaRequest, InscribirAlumnoRequest, RegisterRequest, AdminCreate, PasswordChange, JefeCreate, JefeCarreras, GroupUpdate, ResendVerificationRequest, VerifyCodeRequest, PasswordResetRequest, MaintenancePayload, LabCreate, LabUpdate, DeviceCreate, GroupCreate,
     UserCreate, FacialMetadataCreate, FacialCapturePayload, ScheduleCreate,
-    HeartbeatPayload, AccessAttemptPayload, CleaningPayload, CommandAckPayload
+    HeartbeatPayload, AccessAttemptPayload, CleaningPayload, CommandAckPayload,
+    CorreoPerfilRequest, CodigoPerfilRequest
 )
 
 # Inicializar Base de Datos si no existe
@@ -495,6 +496,86 @@ def logout(authorization: Optional[str] = Header(None)):
 def get_me(user: dict = Depends(get_current_user)):
     return {"success": True, "user": user}
 
+# ─────────── Mi correo: el alumno/docente/personal agrega o cambia su correo ───────────
+_CORREO_PERFIL = {}  # user_id -> {"correo", "hash", "expira", "intentos"}  (un solo proceso)
+_PERFIL_ENVIOS = {}  # user_id -> [timestamps]
+
+
+def _solo_usuario(user: dict) -> str:
+    if user.get("rol") not in TIPOS_USUARIO:
+        raise HTTPException(status_code=403, detail="Esta opción es para alumnos, docentes y personal.")
+    return user["user_id"]
+
+
+@app.get("/api/perfil/correo")
+def ver_mi_correo(user: dict = Depends(get_current_user)):
+    uid = _solo_usuario(user)
+    conn = get_connection()
+    try:
+        fila = conn.execute("SELECT correo FROM usuarios WHERE id = ?", (uid,)).fetchone()
+    finally:
+        conn.close()
+    pend = _CORREO_PERFIL.get(uid)
+    return {"correo": fila["correo"] if fila else None,
+            "pendiente": pend["correo"] if pend and pend["expira"] > time.time() else None}
+
+
+@app.post("/api/perfil/correo")
+def pedir_cambio_correo(payload: CorreoPerfilRequest, user: dict = Depends(get_current_user)):
+    """Manda un código de 6 dígitos al correo nuevo; se guarda hasta que el usuario lo confirme."""
+    uid = _solo_usuario(user)
+    correo = _normalizar_correo(payload.correo)
+    _limite_por_hora(_PERFIL_ENVIOS, uid, 5, "Ya pediste varios códigos. Intenta de nuevo en una hora.")
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        otro = cursor.execute("SELECT id FROM usuarios WHERE lower(correo) = ? AND id <> ?", (correo, uid)).fetchone()
+        if otro:
+            raise HTTPException(status_code=409, detail="Ese correo ya está registrado en otra cuenta.")
+        nombre = cursor.execute("SELECT nombre_completo FROM usuarios WHERE id = ?", (uid,)).fetchone()["nombre_completo"]
+    finally:
+        conn.close()
+    codigo = _nuevo_codigo()
+    _CORREO_PERFIL[uid] = {"correo": correo, "hash": _hash_codigo(correo, codigo),
+                           "expira": time.time() + CODIGO_MINUTOS * 60, "intentos": 0}
+    try:
+        enviado = _enviar_codigo(correo, nombre, codigo, "correo")
+    except Exception as e:
+        _CORREO_PERFIL.pop(uid, None)
+        print(f"[CORREO] Error SMTP: {e}", flush=True)
+        raise HTTPException(status_code=502, detail="No se pudo enviar el correo. Intenta más tarde.")
+    return {"success": True, "correo": correo, "minutos": CODIGO_MINUTOS,
+            "message": (f"Te enviamos un código de 6 dígitos a {correo}." if enviado else
+                        "SMTP no configurado (modo pruebas): el código se mostró en la consola del servidor.")}
+
+
+@app.post("/api/perfil/correo/verificar")
+def confirmar_cambio_correo(payload: CodigoPerfilRequest, user: dict = Depends(get_current_user)):
+    uid = _solo_usuario(user)
+    pend = _CORREO_PERFIL.get(uid)
+    if not pend or pend["expira"] < time.time():
+        _CORREO_PERFIL.pop(uid, None)
+        raise HTTPException(status_code=400, detail="El código venció. Pide uno nuevo.")
+    if not _codigo_correcto(pend["correo"], payload.codigo, pend["hash"]):
+        pend["intentos"] += 1
+        if pend["intentos"] >= CODIGO_INTENTOS:
+            _CORREO_PERFIL.pop(uid, None)
+            raise HTTPException(status_code=400, detail="Demasiados intentos. Pide un código nuevo.")
+        raise HTTPException(status_code=400, detail="Código incorrecto.")
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        if cursor.execute("SELECT 1 FROM usuarios WHERE lower(correo) = ? AND id <> ?", (pend["correo"], uid)).fetchone():
+            _CORREO_PERFIL.pop(uid, None)
+            raise HTTPException(status_code=409, detail="Ese correo ya está registrado en otra cuenta.")
+        cursor.execute("UPDATE usuarios SET correo = ? WHERE id = ?", (pend["correo"], uid))
+        conn.commit()
+    finally:
+        conn.close()
+    _CORREO_PERFIL.pop(uid, None)
+    return {"success": True, "correo": pend["correo"], "message": f"✓ Tu correo quedó registrado: {pend['correo']}"}
+
+
 @app.get("/api/system/status")
 def system_status():
     """Público: lo consulta la página de login para mostrar el aviso de mantenimiento."""
@@ -590,6 +671,10 @@ def _enviar_codigo(correo: str, nombre: str, codigo: str, motivo: str) -> bool:
         asunto = f"{codigo} es tu código para activar tu cuenta de NeoAccess"
         para_que = "activar tu cuenta de NeoAccess ITSOEH"
         aviso = "Si tú no solicitaste esta cuenta, ignora este correo."
+    elif motivo == "correo":
+        asunto = f"{codigo} es tu código para registrar este correo en NeoAccess"
+        para_que = "registrar este correo en tu cuenta de NeoAccess ITSOEH"
+        aviso = "Si tú no lo pediste, ignora este correo: no se hará ningún cambio."
     else:
         asunto = f"{codigo} es tu código para cambiar tu contraseña de NeoAccess"
         para_que = "cambiar tu contraseña de NeoAccess ITSOEH"
@@ -643,12 +728,11 @@ def register_account(payload: RegisterRequest, request: Request):
     conn = get_connection()
     cursor = conn.cursor()
     try:
-        cursor.execute("SELECT id FROM usuarios WHERE correo = ?", (correo,))
-        if cursor.fetchone():
-            raise HTTPException(status_code=409, detail="Este correo ya tiene una cuenta. Inicie sesión.")
         cursor.execute("SELECT id, password_hash, correo FROM usuarios WHERE matricula_clave = ?", (matricula,))
         existente = cursor.fetchone()
-        if existente and (existente["password_hash"] or existente["correo"]):
+        if _correo_de_otra_cuenta(cursor, correo, existente):
+            raise HTTPException(status_code=409, detail="Este correo ya tiene una cuenta. Inicie sesión.")
+        if existente and (existente["password_hash"] or (existente["correo"] and existente["correo"] != correo)):
             raise HTTPException(status_code=409, detail="Esta matrícula o clave ya tiene una cuenta. Inicie sesión o contacte al administrador.")
         # Si el administrador ya lo había dado de alta con esa matrícula, se vincula; si no, no puede repetir nombre ni clave
         try:
@@ -713,13 +797,21 @@ def resend_verification(payload: ResendVerificationRequest, request: Request):
     return {"success": True, "message": "Si hay un registro pendiente con ese correo, te enviamos un código nuevo."}
 
 
+def _correo_de_otra_cuenta(cursor, correo: str, existente) -> bool:
+    """¿El correo ya es de otra cuenta? No cuenta si es el que el administrador le puso a esa misma
+    persona (misma matrícula) y todavía no tiene contraseña: en ese caso el registro la vincula."""
+    fila = cursor.execute("SELECT id FROM usuarios WHERE lower(correo) = ?", (correo,)).fetchone()
+    if not fila:
+        return False
+    return not (existente and fila["id"] == existente["id"] and not existente["password_hash"])
+
+
 def _activar_registro(cursor, pend) -> str:
     """Crea (o vincula) la cuenta de un registro verificado. Devuelve 'ok', 'pendiente' o 'existe'."""
-    cursor.execute("SELECT id FROM usuarios WHERE correo = ?", (pend["correo"],))
-    correo_usado = cursor.fetchone()
     cursor.execute("SELECT * FROM usuarios WHERE matricula_clave = ?", (pend["matricula_clave"],))
     existente = cursor.fetchone()
-    if correo_usado or (existente and (existente["password_hash"] or existente["correo"])):
+    if _correo_de_otra_cuenta(cursor, pend["correo"], existente) or (
+            existente and (existente["password_hash"] or (existente["correo"] and existente["correo"] != pend["correo"]))):
         cursor.execute("DELETE FROM registros_pendientes WHERE id = ?", (pend["id"],))
         return "existe"
 
@@ -2884,7 +2976,11 @@ def _validar_usuario(payload: UserCreate, cursor, clave_actual: str | None = Non
         "grupo_id": (payload.grupo_id or "").strip().upper() or None,
         "estado": (payload.estado or "activo").strip() or "activo",
         "password": payload.password or None,
+        # None = no se envió (no se toca); "" = quitarlo
+        "correo": None if payload.correo is None else payload.correo.strip().lower(),
     }
+    if datos["correo"] and not _CORREO_RE.match(datos["correo"]):
+        raise HTTPException(status_code=400, detail=f"El correo debe ser institucional (@{DOMINIO_INSTITUCIONAL}).")
     if datos["password"] is not None and not 8 <= len(datos["password"]) <= 128:
         raise HTTPException(status_code=400, detail="La contraseña debe tener de 8 a 128 caracteres.")
     if not datos["id"] or not datos["nombre_completo"] or not datos["matricula_clave"]:
@@ -2907,6 +3003,16 @@ def _validar_usuario(payload: UserCreate, cursor, clave_actual: str | None = Non
     return datos
 
 _TIPO_TEXTO = {"alumno": "el alumno", "docente": "el docente", "personal_limpieza": "el trabajador"}
+
+
+def _rechazar_correo_usado(cursor, correo: str, excluir_id: str = None):
+    """Un correo institucional pertenece a una sola persona."""
+    if not correo:
+        return
+    otro = cursor.execute("SELECT nombre_completo FROM usuarios WHERE lower(correo) = ? AND id <> ?",
+                          (correo, excluir_id or "")).fetchone()
+    if otro:
+        raise HTTPException(status_code=400, detail=f"El correo {correo} ya lo tiene {otro['nombre_completo']}.")
 
 
 def _rechazar_duplicado(cursor, nombre: str, matricula: str, excluir_id: str = None, revisar_nombre: bool = True):
@@ -2949,12 +3055,13 @@ def create_user(payload: UserCreate, admin: dict = Depends(get_current_staff)):
         if cursor.fetchone():
             raise HTTPException(status_code=400, detail="El ID o la matrícula/clave ya existen.")
         _rechazar_duplicado(cursor, d["nombre_completo"], d["matricula_clave"])
+        _rechazar_correo_usado(cursor, d["correo"])
         try:
             cursor.execute("""
-            INSERT INTO usuarios (id, nombre_completo, tipo, matricula_clave, carrera, grupo_id, estado, password_hash)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+            INSERT INTO usuarios (id, nombre_completo, tipo, matricula_clave, carrera, grupo_id, estado, password_hash, correo)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
             """, (d["id"], d["nombre_completo"], d["tipo"], d["matricula_clave"], d["carrera"], d["grupo_id"], d["estado"],
-                  hash_password(d["password"]) if d["password"] else None))
+                  hash_password(d["password"]) if d["password"] else None, d["correo"] or None))
             conn.commit()
         except sqlite3.IntegrityError as e:
             conn.rollback()
@@ -2978,6 +3085,7 @@ def update_user(user_id: str, payload: UserCreate, admin: dict = Depends(get_cur
         # El nombre solo se revisa si cambió (así se pueden corregir otros datos de registros viejos)
         _rechazar_duplicado(cursor, d["nombre_completo"], d["matricula_clave"], excluir_id=user_id,
                             revisar_nombre=d["nombre_completo"] != actual["nombre_completo"])
+        _rechazar_correo_usado(cursor, d["correo"], excluir_id=user_id)
         try:
             cursor.execute("""
             UPDATE usuarios
@@ -2986,6 +3094,8 @@ def update_user(user_id: str, payload: UserCreate, admin: dict = Depends(get_cur
             """, (d["nombre_completo"], d["tipo"], d["matricula_clave"], d["carrera"], d["grupo_id"], d["estado"], user_id))
             if d["password"]:
                 cursor.execute("UPDATE usuarios SET password_hash = ? WHERE id = ?", (hash_password(d["password"]), user_id))
+            if d["correo"] is not None:
+                cursor.execute("UPDATE usuarios SET correo = ? WHERE id = ?", (d["correo"] or None, user_id))
             conn.commit()
         except sqlite3.IntegrityError as e:
             conn.rollback()

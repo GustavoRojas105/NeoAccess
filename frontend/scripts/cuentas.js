@@ -91,6 +91,7 @@ async function abrirModalCuenta(tipo, userId) {
   document.getElementById("cuenta-clave-label").textContent = perfil.clave;
   document.getElementById("cuenta-nombre").value = u ? u.nombre_completo : "";
   document.getElementById("cuenta-clave").value = u ? u.matricula_clave : "";
+  document.getElementById("cuenta-correo").value = u ? (u.correo || "") : "";
   document.getElementById("cuenta-clave").dataset.tipo = tipo;
   document.getElementById("cuenta-clave").dataset.actual = u ? u.matricula_clave : "";
   if (window.revisarCampo) ["cuenta-nombre", "cuenta-clave"].forEach(id => revisarCampo(document.getElementById(id)));
@@ -214,6 +215,8 @@ document.addEventListener("DOMContentLoaded", () => {
       grupo_id: CUENTA_TIPO === "alumno" ? (document.getElementById("cuenta-grupo").value || null) : null,
       estado: u ? document.getElementById("cuenta-estado").value : "activo",
       password: pw || null,
+      // "" al editar = quitarle el correo
+      correo: document.getElementById("cuenta-correo").value.trim().toLowerCase() || (u ? "" : null),
     };
     try {
       const res = u
